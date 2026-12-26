@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.png binary
+*.safetensors binary
+*.csv -text whitespace=cr-at-eol
