@@ -1,31 +1,23 @@
 # CrossStop-Net
 
-**Learning Where to Continue and Where to Stop for Camouflaged Object Detection**
+*Learning Where to Continue and Where to Stop for Camouflaged Object Detection*
 
-[English](README.md) · [第 50 轮权重](weights/crossstop-518-e50.safetensors) · [性能指标](#benchmarks) · [模型入口](model/model.py) · [训练配置](config.py)
+[English](README.md) · [论文结果](#benchmarks) · [图片推理](#quick-start) · [训练](#training)
 
-当动物身上的条纹比轮廓更清晰时，分割模型在哪里应该继续，在哪里应该停下？CrossStop-Net 先判断相邻图像块是否属于同一前景，再沿像素间的方向预测何处进入或离开前景。输入一张 RGB 图片，即可输出原图尺寸的概率图和二值掩码。
+本仓库提供 CrossStop-Net 的 PyTorch 实现和[第 50 轮权重](weights/crossstop-518-e50.safetensors)，用于从单张 RGB 图像中分割伪装目标。
 
-![CrossStop-Net 网络总览，展示四阶段共享适配器、特征融合、方向转移解码和训练损失](assets/framework.png)
+![CrossStop-Net 网络结构](assets/framework.png)
 
-## 🔥 版本说明
+我们冻结 EVA-02 Large 的主干参数，每 6 个 Transformer 块共享一个[伪装关系适配器（CRA）](model/adapter.py)。CRA 根据相邻图像块是否跨越目标轮廓，调整两者之间的特征传递。第 6、12、18、24 层的输出经[特征融合](model/model.py)后送入解码器。
 
-本仓库提供论文主表使用的 **518 × 518、第 50 轮**模型。Git 中的 12.6 MB 权重保留了训练得到的参数和融合层的统计量。推理还需要从下方链接下载一次冻结的 EVA-02 Large 主干。
+[方向转移解码器（DTD）](model/relations.py)预测相邻像素间保持原类别、进入前景和离开前景的概率，再用这组概率对掩码做两次细化。
 
-## ✈ 模型架构
-
-[`SaliencyModel`](model/model.py) 由冻结的 EVA-02 Large、四个阶段内共享的适配器、特征融合层和解码器组成。24 个 Transformer 块每 6 个共享一套 CRA，在第 6、12、18、24 层输出 37 × 37 的特征。四路特征投影、拼接并融合为 256 通道，再由 DTD 恢复到输入分辨率。总参数 307,212,362，其中可训练参数 **3,157,130，约占 1.03%**。
-
-| 模块 | 作用 | 代码 |
-| --- | --- | --- |
-| **CRA** 伪装关系适配器 | 判断相邻图像块同为前景、跨越轮廓或同为背景，据此调整四邻域特征传递。 | [适配器](model/adapter.py) · [邻域关系](model/relations.py) |
-| **DTD** 方向转移解码器 | 用 PixelShuffle 恢复像素分辨率，预测残差及继续、进入、退出三类转移，用同一组转移概率细化两次。 | [融合层](model/model.py) · [解码器](model/relations.py) |
-| **CTC** 轮廓与纹理竞争损失 | 沿 8 个前景像素接 8 个背景像素的路径，鼓励真实轮廓处的退出得分高于内部强纹理边缘。仅在训练中使用。 | [损失函数](objectives.py) |
+目标内部的纹理有时比轮廓更明显。训练时，[轮廓与纹理竞争损失（CTC）](objectives.py)鼓励模型给真实轮廓更高的退出得分。
 
 <a id="benchmarks"></a>
-## ✈ 性能指标
+## 论文结果
 
-以下指标摘自论文正文表 1 中的 **CrossStop-Net** 一行。模型有 **3.16M 可训练参数**，四个数据集均使用第 50 轮权重，输入分辨率为 518 × 518。
+CrossStop-Net 的可训练参数量为 3.16M。下表摘自论文表 1，四个测试集均使用第 50 轮权重，输入分辨率为 518 × 518。
 
 | 数据集 | S<sub>m</sub> ↑ | 平均 F<sub>β</sub> ↑ | 平均 E<sub>φ</sub> ↑ | MAE ↓ |
 | :--- | ---: | ---: | ---: | ---: |
@@ -34,9 +26,15 @@
 | COD10K | 0.916 | 0.880 | 0.966 | 0.014 |
 | NC4K | 0.922 | 0.911 | 0.962 | 0.022 |
 
-## ✈ 环境与权重
+评测使用单尺度推理得到的概率图，未做翻转增强。训练期间每轮在 CAMO 上验证。COD10K 使用完整测试集，其中有 7 张图像也出现在训练集中。
 
-原实验使用 Linux、Python 3.10、PyTorch 2.5.1、timm 1.0.28 和单张 NVIDIA V100。训练和四个测试集的批量推理需要 CUDA，单图或目录预测支持 CPU。
+<a id="visual-results"></a>
+![CAMO 和 COD10K 上的分割结果。前三列依次为原图、标注和 CrossStop-Net 的预测。](assets/comparison.png)
+
+<a id="quick-start"></a>
+## 图片推理
+
+实验环境为 Linux、Python 3.10、PyTorch 2.5.1 和 timm 1.0.28。
 
 ```bash
 git clone https://github.com/Cherxy/CrossStop-Net.git
@@ -44,12 +42,9 @@ cd CrossStop-Net
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python smoke_test.py
 ```
 
-CPU 自检使用合成输入，检查 CRA、DTD、CTC、空掩码处理和损失反传，无需数据集或预训练权重。
-
-从 [timm 的 EVA-02 Large 页面](https://huggingface.co/timm/eva02_large_patch14_448.mim_m38m_ft_in22k_in1k/blob/main/model.safetensors) 下载约 1.22 GB 的主干文件。下列命令会按默认路径保存并核对两个权重文件。
+`weights/` 下的 12.6 MB 文件包含适配器、融合层和解码器的权重。[EVA-02 Large 主干权重](https://huggingface.co/timm/eva02_large_patch14_448.mim_m38m_ft_in22k_in1k/blob/main/model.safetensors)需单独下载。
 
 ```bash
 mkdir -p checkpoints
@@ -59,68 +54,68 @@ curl -fL --retry 3 \
 sha256sum -c resources/weights.sha256
 ```
 
-已有主干文件时，可以设置环境变量 `EVA02_WEIGHTS` 指向它。[加载程序](checkpoint.py) 会核验主干文件的 SHA-256 和任务权重的全部键名。
+本地已有主干权重时，可将环境变量 `EVA02_WEIGHTS` 指向该文件，跳过上面的下载步骤。
 
-## ✈ 图片预测
-
-将 `/path/to/images` 换成图片或目录路径，输出目录需尚未创建。
+将 `bird.jpg` 换成单张图片或整个目录的路径。[`predict.py`](predict.py) 会创建输出目录，若目录已存在，请换个名字。
 
 ```bash
-python predict.py /path/to/images demo_out
+python predict.py bird.jpg demo_out
 ```
 
-例如，输入 `bird.jpg` 会得到 `demo_out/soft/bird.jpg.png` 和 `demo_out/binary/bird.jpg.png`。先将 logits 插值到原图尺寸，再取 sigmoid。概率大于 0.5 的像素判为前景。使用 CPU 时可追加 `--device cpu`，全程无需标注。
+输出的概率图 `demo_out/soft/bird.jpg.png` 和二值掩码 `demo_out/binary/bird.jpg.png` 均与原图同尺寸。概率大于 0.5 的像素判为前景。用 CPU 推理时加上 `--device cpu`。
 
-## ✈ 数据准备与训练
+## 数据准备
 
-请从各数据集的提供方获取图片和标注。默认将 `Datasets` 放在仓库的同级目录中。每个 `Imgs` 目录中的图片与 `GT` 中的掩码按文件主名配对。
+训练集包含 CAMO 的 1,000 张图像和 COD10K 的 3,040 张图像。数据默认放在仓库同级的 `Datasets/` 下，也可通过 `COD_DATA_ROOT` 指定数据目录。
 
 ```text
-workspace/
-├── CrossStop-Net/
-└── Datasets/
-    ├── COD-TrainDataset/
-    │   ├── Imgs/
-    │   └── GT/
-    └── COD-TestDataset/
-        ├── CAMO/         {Imgs, GT}
-        ├── CHAMELEON/    {Imgs, GT}
-        ├── COD10K/       {Imgs, GT}
-        └── NC4K/         {Imgs, GT}
+Datasets/
+├── COD-TrainDataset/
+│   ├── Imgs/
+│   └── GT/
+└── COD-TestDataset/
+    ├── CAMO/         {Imgs, GT}
+    ├── CHAMELEON/    {Imgs, GT}
+    ├── COD10K/       {Imgs, GT}
+    └── NC4K/         {Imgs, GT}
 ```
 
-可将 `COD_DATA_ROOT` 设为实际的 `Datasets` 路径。训练集包含 CAMO 1,000 对和 COD10K 3,040 对。请将测试掩码以 PNG 格式放入各数据集的 `GT` 目录，文件主名与对应图片保持一致。
+图像和掩码按文件名配对，例如 `Imgs/bird.jpg` 对应 `GT/bird.png`。
+
+<a id="training"></a>
+## 训练
+
+论文实验使用单张 NVIDIA V100，批量大小为 16，共训练 50 轮。优化器为 AdamW，学习率从 `1e-4` 余弦衰减至 `5e-6`。完整配置见 [config.py](config.py)。
 
 ```bash
-python check.py
 python train.py
 ```
 
-`check.py` 用真实数据做两步 CUDA 自检。`train.py` 重新初始化任务模块，从第 1 轮开始联合训练。中断后可用 `python train.py --resume` 从已完成的最后一轮继续。
+训练中断后，运行 `python train.py --resume` 从 `Model_Last.pth` 续训。论文主表使用最后一轮的 `Model_Last.pth`。`Model_Best.pth` 保存的是 CAMO 上 S-measure 最高的一轮。
 
-| 项目 | 论文设置 |
-| --- | --- |
-| 输入与训练 | 518 × 518，批量 16，50 轮，随机种子 42 |
-| 优化器 | AdamW，学习率从 1e-4 余弦衰减至 5e-6，权重衰减 5e-4，梯度裁剪 0.5，混合精度 |
-| 损失 | BCE + IoU 损失 + 0.10 CRA + 0.10 DTD + 0.05 CTC，间隔 0.5 |
+<details>
+<summary>训练前检查与损失设置</summary>
 
-实验目录为 `runs/CrossStop-EVAonly_large_adapter_518_s42/`。每轮在 CAMO 上监测，`Model_Best.pth` 记录 CAMO 的最高 S-measure。主表固定使用第 50 轮的 **`Model_Last.pth`**。
+`python smoke_test.py` 使用合成输入在 CPU 上检查适配器、解码器和损失反传，无需权重和数据。准备好主干权重、训练集和四个测试集后，可运行 `python check.py`，在 GPU 上用真实数据做两步训练检查。
 
-## ✈ 本地评测
+随机种子为 42，使用混合精度，权重衰减为 `5e-4`，梯度范数上限为 0.5。[损失函数](objectives.py)由 BCE、IoU 损失和三项辅助损失组成。CRA、DTD、CTC 的权重分别为 0.10、0.10、0.05，CTC 的间隔为 0.5。
 
-使用仓库自带的任务权重在四个测试集上复现[论文主表的性能指标](#benchmarks)。
+</details>
+
+<a id="evaluation"></a>
+## 评测
+
+默认使用仓库自带的权重，在 CUDA 设备上对四个测试集做推理。
 
 ```bash
 python test.py
 python eval.py
 ```
 
-[评测脚本](eval.py)按文件名配对预测图和本地标注。论文使用完整测试集，单尺度、无翻转推理，按概率图评测。CAMO 用于逐轮监测和最终报告。完整 COD10K 测试集含 7 张也出现在训练集中的图片。
-
-预测和评测输出分别保存在本地的 `results/` 和 `eval/` 目录。切换检查点前请备份已有结果，避免同名文件被覆盖。
+[`test.py`](test.py) 将预测图写入 `results/`。[`eval.py`](eval.py) 按文件名匹配 `GT/` 中的标注，结果保存在 `eval/`。切换权重前请备份这两个目录，避免同名文件被覆盖。
 
 <details>
-<summary>评测自己训练的检查点并导出紧凑权重</summary>
+<summary>评测并导出自己训练的第 50 轮权重</summary>
 
 ```bash
 run=runs/CrossStop-EVAonly_large_adapter_518_s42
@@ -131,16 +126,12 @@ python verify.py --results
 python export_weights.py "$run/Model_Last.pth" "$run/task.safetensors"
 ```
 
-导出脚本会逐项核对冻结主干，只保留训练得到的层与缓冲区。可向 `predict.py` 或 `test.py` 传入 `--checkpoint` 指定权重。断点续训须使用完整的 `Model_Last.pth`。
+`verify.py` 需要完整的 50 轮训练记录。导出后，在 `predict.py` 或 `test.py` 的命令中加上 `--checkpoint "$run/task.safetensors"` 即可加载新权重。续训仍需保留 `Model_Last.pth`。
 
 </details>
 
-## ✈ 可视化结果
+## 引用与致谢
 
-![首列为原图，第二列为标注，第三列为 CrossStop-Net 预测，后续各列为对比方法](assets/comparison.png)
+[代码引用格式](README.md#citation)
 
-橙色表示前景。第一行可以观察水果旁边的蝴蝶，第三行可以比较细长鱼体的分割完整性。
-
-## ✈ 引用与致谢
-
-代码引用格式见[英文首页](README.md)。模型沿用 EVANet 对 [EVA-02](https://arxiv.org/abs/2303.11331) 的阶段共享适配思路，使用 [timm](https://github.com/huggingface/pytorch-image-models) 构建主干。评测代码来自 [PySODMetrics](https://github.com/lartpang/PySODMetrics)，仓库保留了[上游许可](py_sod_metrics/LICENSE)。
+适配器的阶段内共享方式沿用 EVANet 的设计。主干使用 [timm](https://github.com/huggingface/pytorch-image-models) 中的 [EVA-02](https://arxiv.org/abs/2303.11331)，评测采用 [PySODMetrics](https://github.com/lartpang/PySODMetrics)（[许可](py_sod_metrics/LICENSE)）。

@@ -1,31 +1,23 @@
 # CrossStop-Net
 
-**Learning Where to Continue and Where to Stop for Camouflaged Object Detection**
+*Learning Where to Continue and Where to Stop for Camouflaged Object Detection*
 
-[中文说明](README_zh.md) · [Model weights](weights/crossstop-518-e50.safetensors) · [Benchmark results](#benchmarks) · [Quick start](#quick-start) · [Evaluation](#evaluation) · [Visual comparison](#visual-results)
+[中文](README_zh.md) · [Results](#benchmarks) · [Inference](#quick-start) · [Training](#training)
 
-When the stripes on an animal stand out more than its silhouette, where should its mask end? CrossStop-Net learns which neighboring patches belong together and which pixel transitions leave the object. It takes one RGB image and returns a foreground probability map and a binary mask.
+This repository contains the PyTorch implementation and [trained weights](weights/crossstop-518-e50.safetensors) for CrossStop-Net.
 
-![CrossStop-Net architecture. A frozen EVA-02 encoder with four stage-shared adapters feeds a directional decoder. Contour–texture competition is used during training.](assets/framework.png)
+![CrossStop-Net architecture](assets/framework.png)
 
-## 🔥 News
+The [Camouflage Relation Adapter (CRA)](model/adapter.py) controls how neighboring patches exchange features across a frozen EVA-02 Large encoder. Each group of six blocks shares one adapter. We [fuse the outputs](model/model.py) of blocks 6, 12, 18 and 24.
 
-The 518 × 518 model is available with **epoch 50 weights** and code for training, prediction and evaluation. The 12.6 MB checkpoint contains the learned parameters and buffers. Download the frozen EVA-02 backbone once before inference.
+The [Directional Transition Decoder (DTD)](model/relations.py) predicts whether a step from one pixel to the next stays in the same class, enters the foreground or leaves it. Both refinement steps use the same transition probabilities.
 
-## ✈ Overview
-
-| Component | What it learns | Implementation |
-| --- | --- | --- |
-| **CRA** · Camouflage Relation Adapter | Predicts foreground, crossing and background relations between adjacent patches. Each group of six encoder blocks shares one adapter. | [Adapter](model/adapter.py) · [Patch messages](model/relations.py) |
-| **DTD** · Directional Transition Decoder | Predicts a pixel residual and continue, enter and exit scores. It reuses the transition probabilities for two rounds of refinement. | [Fusion](model/model.py) · [Decoder](model/relations.py) |
-| **CTC** · Contour–Texture Competition | Encourages a higher exit score at the annotated contour than at a stronger internal texture edge on the same 16-pixel line. Used only during training. | [Objectives](objectives.py) |
-
-[`SaliencyModel`](model/model.py) collects features at blocks 6, 12, 18 and 24 of EVA-02 Large. At 518 × 518, each feature grid is 37 × 37. Four projections feed a 256-channel fusion layer. PixelShuffle with scale factor 14 restores the input grid. The model trains **3,157,130 of 307,212,362 parameters** (1.03%).
+When an internal texture edge has higher contrast than the object boundary, the [Contour–Texture Competition (CTC) loss](objectives.py) encourages the decoder to assign a higher exit score to the boundary.
 
 <a id="benchmarks"></a>
-## ✈ Benchmark results
+## Results
 
-Table 1 of the paper reports the following results for **CrossStop-Net** with **3.16M trainable parameters**. All four datasets use the same epoch 50 checkpoint at 518 × 518 resolution.
+CrossStop-Net has 3.16M trainable parameters. For the results below (Table 1 in the paper), we used the same epoch 50 checkpoint and 518 × 518 inputs on all four datasets.
 
 | Dataset | S<sub>m</sub> ↑ | Mean F<sub>β</sub> ↑ | Mean E<sub>φ</sub> ↑ | MAE ↓ |
 | :--- | ---: | ---: | ---: | ---: |
@@ -34,10 +26,15 @@ Table 1 of the paper reports the following results for **CrossStop-Net** with **
 | COD10K | 0.916 | 0.880 | 0.966 | 0.014 |
 | NC4K | 0.922 | 0.911 | 0.962 | 0.022 |
 
-<a id="quick-start"></a>
-## ✈ Environment and quick start
+We evaluated soft masks from single-scale inference without flips and monitored CAMO after each epoch. The full COD10K test split includes seven images that also appear in the training set.
 
-The reference run used Linux, Python 3.10, PyTorch 2.5.1, timm 1.0.28 and a single NVIDIA V100. Use a CUDA-compatible PyTorch build for training and benchmark inference. Single-image prediction also runs on CPU.
+<a id="visual-results"></a>
+![Qualitative comparison on CAMO and COD10K. The first three columns show the input, ground truth and CrossStop-Net prediction.](assets/comparison.png)
+
+<a id="quick-start"></a>
+## Inference
+
+We used Python 3.10, PyTorch 2.5.1 and timm 1.0.28 on Linux.
 
 ```bash
 git clone https://github.com/Cherxy/CrossStop-Net.git
@@ -45,17 +42,9 @@ cd CrossStop-Net
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python smoke_test.py
 ```
 
-The CPU smoke test exercises CRA, DTD, CTC and backpropagation on synthetic inputs. It needs no dataset or model files.
-
-### Weights
-
-| File | Source | Contents |
-| --- | --- | --- |
-| `checkpoints/eva02_large_patch14_448.safetensors` | [timm on Hugging Face](https://huggingface.co/timm/eva02_large_patch14_448.mim_m38m_ft_in22k_in1k/blob/main/model.safetensors) | Frozen encoder, 1.22 GB |
-| [`weights/crossstop-518-e50.safetensors`](weights/crossstop-518-e50.safetensors) | Included in this repository | Four CRAs, block scales, fusion, decoder and BatchNorm statistics |
+The 12.6 MB checkpoint in `weights/` contains the adapters, fusion layers and decoder. Download the [frozen EVA-02 Large backbone](https://huggingface.co/timm/eva02_large_patch14_448.mim_m38m_ft_in22k_in1k/blob/main/model.safetensors) separately.
 
 ```bash
 mkdir -p checkpoints
@@ -65,58 +54,66 @@ curl -fL --retry 3 \
 sha256sum -c resources/weights.sha256
 ```
 
-Set `EVA02_WEIGHTS` to an existing backbone file to skip the download. The checksum command above uses the default paths. [The loader](checkpoint.py) verifies the encoder digest and requires every task tensor.
+If you already have this file, skip the download and set `EVA02_WEIGHTS` to its path.
 
-## ✈ Prediction
-
-Pass one RGB file or a directory and choose a **new** output directory. Replace `/path/to/images` with your own input.
+Replace `bird.jpg` with the path to an image or a directory. [`predict.py`](predict.py) requires a new output directory.
 
 ```bash
-python predict.py /path/to/images demo_out
+python predict.py bird.jpg demo_out
 ```
 
-For `bird.jpg`, the script writes `demo_out/soft/bird.jpg.png` and `demo_out/binary/bird.jpg.png` at the original resolution. It resizes logits before applying sigmoid and thresholds probabilities at **> 0.5**. Add `--device cpu` for CPU inference. Ground-truth masks are unnecessary.
+For `bird.jpg`, the script saves the probability map to `demo_out/soft/bird.jpg.png` and the binary mask to `demo_out/binary/bird.jpg.png`. Both keep the original image size. The foreground threshold is `p > 0.5`. Add `--device cpu` to run on CPU.
 
-## ✈ Data preparation
+## Datasets
 
-Training and benchmark evaluation use paired images and masks with matching basenames. Obtain the datasets from their providers. The default layout places `Datasets` next to this repository.
+The training set combines 1,000 CAMO images and 3,040 COD10K images. The default data root is `../Datasets`. Set `COD_DATA_ROOT` to use a different location.
 
 ```text
-workspace/
-├── CrossStop-Net/
-└── Datasets/
-    ├── COD-TrainDataset/
-    │   ├── Imgs/
-    │   └── GT/
-    └── COD-TestDataset/
-        ├── CAMO/         {Imgs, GT}
-        ├── CHAMELEON/    {Imgs, GT}
-        ├── COD10K/       {Imgs, GT}
-        └── NC4K/         {Imgs, GT}
+Datasets/
+├── COD-TrainDataset/
+│   ├── Imgs/
+│   └── GT/
+└── COD-TestDataset/
+    ├── CAMO/         {Imgs, GT}
+    ├── CHAMELEON/    {Imgs, GT}
+    ├── COD10K/       {Imgs, GT}
+    └── NC4K/         {Imgs, GT}
 ```
 
-To use a different location, set `COD_DATA_ROOT` to the directory containing `COD-TrainDataset` and `COD-TestDataset`. Training uses 1,000 CAMO and 3,040 COD10K pairs. Put each test mask in its dataset's `GT` directory with the corresponding image basename and a `.png` extension.
+Pair each image with a PNG mask of the same name, e.g. `Imgs/bird.jpg` and `GT/bird.png`.
 
-## ✈ Training
+## Training
+
+We trained on one NVIDIA V100 for 50 epochs with a batch size of 16. The [default configuration](config.py) uses AdamW with a cosine learning rate schedule from `1e-4` to `5e-6`.
 
 ```bash
-python check.py
 python train.py
 ```
 
-[`check.py`](check.py) runs a separate two-step CUDA preflight on real data. [`train.py`](train.py) starts a fresh run. After an interruption, run `python train.py --resume` to restore the last completed epoch.
-
-| Setting | Paper configuration |
-| --- | --- |
-| Initialization | Frozen EVA-02 Large. All task modules trained jointly from epoch 1 |
-| Input and schedule | 518 × 518, batch 16, 50 epochs, seed 42 |
-| Optimizer | AdamW, cosine decay from 1e-4 to 5e-6, weight decay 5e-4, gradient clipping at 0.5, AMP |
-| Objective | BCE + IoU loss + 0.10 CRA + 0.10 DTD + 0.05 CTC, margin 0.5 |
-
-The experiment directory is `runs/CrossStop-EVAonly_large_adapter_518_s42/`. CAMO is monitored each epoch. All reported results use **`Model_Last.pth` at epoch 50**. `Model_Best.pth` tracks the highest monitored CAMO S-measure.
+Run `python train.py --resume` to continue from `Model_Last.pth`. The paper uses the final checkpoint. `Model_Best.pth` records the highest CAMO S-measure.
 
 <details>
-<summary>Evaluate a new training run or export compact weights</summary>
+<summary>Training checks and loss weights</summary>
+
+`python smoke_test.py` checks the adapters, decoder and loss on CPU with synthetic inputs. Once the backbone, training set and all four test sets are in place, `python check.py` runs two optimization steps on a GPU.
+
+We used seed 42, mixed precision, weight decay `5e-4` and a gradient norm limit of 0.5. The [training objective](objectives.py) adds three auxiliary losses to BCE and IoU loss. The weights for CRA, DTD and CTC are 0.10, 0.10 and 0.05, respectively. The CTC margin is 0.5.
+
+</details>
+
+## Evaluation
+
+Run the following on a CUDA GPU to evaluate the bundled weights on all four test sets.
+
+```bash
+python test.py
+python eval.py
+```
+
+[`test.py`](test.py) writes predictions to `results/`. [`eval.py`](eval.py) matches them to the masks in `GT/` and saves scores in `eval/`. Back up these directories before evaluating another checkpoint.
+
+<details>
+<summary>Evaluate and export your own epoch 50 checkpoint</summary>
 
 ```bash
 run=runs/CrossStop-EVAonly_large_adapter_518_s42
@@ -127,34 +124,11 @@ python verify.py --results
 python export_weights.py "$run/Model_Last.pth" "$run/task.safetensors"
 ```
 
-The exporter compares the frozen encoder against the original backbone and retains the trained layers and buffers. Use `--checkpoint` with either `predict.py` or `test.py` to select these weights. Only a full last checkpoint can resume training.
+`verify.py` requires the full 50-epoch training history. Pass `--checkpoint "$run/task.safetensors"` to `predict.py` or `test.py` to use the exported weights. Keep `Model_Last.pth` to resume training.
 
 </details>
 
-<a id="evaluation"></a>
-## ✈ Evaluation
-
-To reproduce the [benchmark results](#benchmarks), run the supplied model on all four datasets with a CUDA GPU.
-
-```bash
-python test.py
-python eval.py
-```
-
-[Evaluation](eval.py) matches each prediction to a local mask by filename. For the paper protocol, use the full test splits, single-scale inference without flips and the soft probability maps. CAMO served both for monitoring and reporting. The full COD10K split includes seven images also present in training.
-
-Predictions and scores stay in the local `results/` and `eval/` directories. Preserve earlier outputs before switching checkpoints.
-
-<a id="visual-results"></a>
-## ✈ Visual results
-
-![Six qualitative examples comparing the RGB input, ground truth, CrossStop-Net and six other methods.](assets/comparison.png)
-
-Orange marks the predicted foreground. Compare the butterfly beside the fruit in the first row and the thin pipefish in the third. The second column shows the annotation. The third shows CrossStop-Net.
-
-## ✈ Citation and acknowledgments
-
-Use this software citation when referring to the implementation.
+## Citation
 
 ```bibtex
 @misc{crossstopnet_code,
@@ -164,4 +138,6 @@ Use this software citation when referring to the implementation.
 }
 ```
 
-CrossStop-Net builds on EVANet's stage-shared adaptation of [EVA-02](https://arxiv.org/abs/2303.11331). The encoder is provided by [timm](https://github.com/huggingface/pytorch-image-models). Evaluation uses a bundled copy of [PySODMetrics](https://github.com/lartpang/PySODMetrics) with its [upstream license](py_sod_metrics/LICENSE).
+## Acknowledgments
+
+We follow EVANet in sharing adapters within each encoder stage. We use [timm](https://github.com/huggingface/pytorch-image-models) for [EVA-02](https://arxiv.org/abs/2303.11331) and [PySODMetrics](https://github.com/lartpang/PySODMetrics) for evaluation ([license](py_sod_metrics/LICENSE)).
