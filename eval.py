@@ -37,17 +37,12 @@ def summarize(matrix):
 
 
 def read_splits():
-    path = Path(config.BASE_DIR) / 'resources/manifest_4040.csv'
-    with path.open(encoding='utf-8-sig') as source:
-        manifest = list(csv.DictReader(source))
     for dataset, count in config.SPLIT_COUNTS.items():
-        rows = sorted((r for r in manifest if r['source'] == dataset and r['split'] != 'train'),
-                      key=lambda row: row['gt'])
         truth = Path(config.test_root) / dataset / 'GT'
-        if (len(rows) != count or len({r['gt'] for r in rows}) != count or
-                any(not (truth / r['gt']).is_file() for r in rows)):
-            raise ValueError(f'Manifest mismatch for {dataset}')
-        yield dataset, rows, truth
+        masks = sorted((p for p in truth.glob('*.png') if p.is_file()), key=lambda p: p.name)
+        if len(masks) != count:
+            raise ValueError(f'Expected {count} masks in {truth}, found {len(masks)}')
+        yield dataset, masks
 
 
 def evaluate():
@@ -57,19 +52,20 @@ def evaluate():
     base = Path(config.RESULTS_ROOT) / config.EXP_NAME
     summary = [['Dataset', 'Prediction', 'Subset', 'N', *COLUMNS]]
     with Pool(4) as pool:
-        for dataset, rows, truth in read_splits():
+        for dataset, masks in read_splits():
             for name, directory in [('soft', base / dataset), ('binary', base / 'binary' / dataset)]:
-                jobs = [(directory / r['gt'], truth / r['gt']) for r in rows]
+                if {p.name for p in directory.glob('*.png') if p.is_file()} != {p.name for p in masks}:
+                    raise ValueError(f'Prediction filenames do not match the masks in {dataset}: {directory}')
+                jobs = [(directory / mask.name, mask) for mask in masks]
                 matrix = np.stack(pool.map(score_pair, jobs, chunksize=4))
                 result = [dataset, name, 'full', len(matrix), *summarize(matrix)]
                 summary.append(result)
                 print(*result, flush=True)
                 with (output / f'{dataset}-{name}.csv').open('w', newline='') as f:
                     writer = csv.writer(f)
-                    writer.writerow(['image', 'gt', 'train_matches', 'val_matches', 'S', 'meanE', 'wF', 'MAE'])
-                    for r, v in zip(rows, matrix):
-                        writer.writerow([r['image'], r['gt'], r['train_matches'], r['val_matches'],
-                                         v[0], v[3:259].mean(), v[1], v[2]])
+                    writer.writerow(['gt', 'S', 'meanE', 'wF', 'MAE'])
+                    for mask, v in zip(masks, matrix):
+                        writer.writerow([mask.name, v[0], v[3:259].mean(), v[1], v[2]])
                 with (output / 'summary.tmp').open('w', newline='') as f:
                     csv.writer(f).writerows(summary)
                 (output / 'summary.tmp').replace(output / 'summary.csv')

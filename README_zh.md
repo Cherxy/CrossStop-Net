@@ -2,7 +2,7 @@
 
 **Learning Where to Continue and Where to Stop for Camouflaged Object Detection**
 
-[English](README.md) · [第 50 轮权重](weights/crossstop-518-e50.safetensors) · [模型入口](model/model.py) · [实验配置](config.py) · [原始指标](resources/summary.csv)
+[English](README.md) · [第 50 轮权重](weights/crossstop-518-e50.safetensors) · [模型入口](model/model.py) · [训练配置](config.py)
 
 当动物身上的条纹比轮廓更清晰时，分割模型在哪里应该继续，在哪里应该停下？CrossStop-Net 先判断相邻图像块是否属于同一前景，再沿像素间的方向预测何处进入或离开前景。输入一张 RGB 图片，即可输出原图尺寸的概率图和二值掩码。
 
@@ -77,7 +77,7 @@ workspace/
         └── NC4K/         {Imgs, GT}
 ```
 
-可将 `COD_DATA_ROOT` 设为实际的 `Datasets` 路径。训练集包含 CAMO 1,000 对和 COD10K 3,040 对，详见[数据清单](resources/manifest_4040.csv)。
+可将 `COD_DATA_ROOT` 设为实际的 `Datasets` 路径。训练集包含 CAMO 1,000 对和 COD10K 3,040 对。请将测试掩码以 PNG 格式放入各数据集的 `GT` 目录，文件主名与对应图片保持一致。
 
 ```bash
 python check.py
@@ -94,27 +94,20 @@ python train.py
 
 实验目录为 `runs/CrossStop-EVAonly_large_adapter_518_s42/`。每轮在 CAMO 上监测，`Model_Best.pth` 记录 CAMO 的最高 S-measure。主表固定使用第 50 轮的 **`Model_Last.pth`**。
 
-## ✈ 评测结果
+## ✈ 本地评测
 
-使用仓库自带的任务权重评测四个数据集。
+**所有评测指标请以论文正文主表为准。**
+
+使用仓库自带的任务权重在 CAMO、CHAMELEON、COD10K 和 NC4K 上进行本地评测。
 
 ```bash
 python test.py
 python eval.py
 ```
 
-| 数据集 | 图像数 | S-measure ↑ | 平均 F ↑ | 平均 E ↑ | MAE ↓ |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| CAMO | 250 | 0.917 | 0.903 | 0.957 | 0.026 |
-| CHAMELEON | 76 | 0.932 | 0.911 | 0.971 | 0.017 |
-| COD10K | 2,026 | 0.916 | 0.880 | 0.966 | 0.014 |
-| NC4K | 4,121 | 0.922 | 0.911 | 0.962 | 0.022 |
+[评测脚本](eval.py)按文件名配对预测图和本地标注。论文使用完整测试集，单尺度、无翻转推理，按概率图评测。CAMO 用于逐轮监测和最终报告。完整 COD10K 测试集含 7 张也出现在训练集中的图片。
 
-表中数值来自[原始评测汇总](resources/summary.csv)的 `soft/full` 行。单尺度、无翻转，对 8 位非恒定概率图逐图做最小最大归一化。F 和 E 在 256 个阈值上取平均，F 的 β² 为 0.3。CAMO 用于逐轮监测及最终报告。**完整 COD10K 测试集包含 7 张也出现在训练集中的图像。**
-
-预测保存在 `results/COD/<实验名>/`，评测汇总在 `eval/<实验名>/summary.csv`。切换检查点前请备份已有结果，避免同名输出被覆盖。不同 GPU 和混合精度环境下的像素值可能有差异。
-
-**权重核验。** 紧凑权重与指定主干组合后，555 个状态张量与第 50 轮完整检查点逐一相同。在 RTX 4090 上用一张 CAMO 图片对照，两种加载方式的概率图和二值图均完全一致。另从四个测试集各抽一张图片与 V100 存档比较，部分像素值存在差异。上表使用原 V100 评测结果。
+预测和评测输出分别保存在本地的 `results/` 和 `eval/` 目录。切换检查点前请备份已有结果，避免同名文件被覆盖。
 
 <details>
 <summary>评测自己训练的检查点并导出紧凑权重</summary>

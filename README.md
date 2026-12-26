@@ -2,7 +2,7 @@
 
 **Learning Where to Continue and Where to Stop for Camouflaged Object Detection**
 
-[中文说明](README_zh.md) · [Model weights](weights/crossstop-518-e50.safetensors) · [Quick start](#quick-start) · [Results](#results) · [Visual comparison](#visual-results)
+[中文说明](README_zh.md) · [Model weights](weights/crossstop-518-e50.safetensors) · [Quick start](#quick-start) · [Evaluation](#evaluation) · [Visual comparison](#visual-results)
 
 When the stripes on an animal stand out more than its silhouette, where should its mask end? CrossStop-Net learns which neighboring patches belong together and which pixel transitions leave the object. It takes one RGB image and returns a foreground probability map and a binary mask.
 
@@ -10,7 +10,7 @@ When the stripes on an animal stand out more than its silhouette, where should i
 
 ## 🔥 News
 
-The 518 × 518 model is available with **epoch 50 weights**, training and evaluation code, and [full-precision benchmark scores](resources/summary.csv). The 12.6 MB checkpoint contains the learned parameters and buffers. Download the frozen EVA-02 backbone once before inference.
+The 518 × 518 model is available with **epoch 50 weights** and code for training, prediction and evaluation. The 12.6 MB checkpoint contains the learned parameters and buffers. Download the frozen EVA-02 backbone once before inference.
 
 ## ✈ Overview
 
@@ -83,7 +83,7 @@ workspace/
         └── NC4K/         {Imgs, GT}
 ```
 
-To use a different location, set `COD_DATA_ROOT` to the directory containing `COD-TrainDataset` and `COD-TestDataset`. The [split manifest](resources/manifest_4040.csv) records file names, image hashes and overlaps. Training uses 1,000 CAMO and 3,040 COD10K pairs.
+To use a different location, set `COD_DATA_ROOT` to the directory containing `COD-TrainDataset` and `COD-TestDataset`. Training uses 1,000 CAMO and 3,040 COD10K pairs. Put each test mask in its dataset's `GT` directory with the corresponding image basename and a `.png` extension.
 
 ## ✈ Training
 
@@ -119,28 +119,21 @@ The exporter compares the frozen encoder against the original backbone and retai
 
 </details>
 
-<a id="results"></a>
-## ✈ Results
+<a id="evaluation"></a>
+## ✈ Evaluation
 
-Run the supplied model on all four benchmarks with a CUDA GPU. Each evaluation writes to the same experiment directories, so preserve earlier outputs before switching checkpoints.
+**Please refer to the main comparison table in the paper for all reported metrics.**
+
+Run the supplied model on CAMO, CHAMELEON, COD10K and NC4K with a CUDA GPU.
 
 ```bash
 python test.py
 python eval.py
 ```
 
-| Dataset | Images | S-measure ↑ | Mean F ↑ | Mean E ↑ | MAE ↓ |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| CAMO | 250 | 0.917 | 0.903 | 0.957 | 0.026 |
-| CHAMELEON | 76 | 0.932 | 0.911 | 0.971 | 0.017 |
-| COD10K | 2,026 | 0.916 | 0.880 | 0.966 | 0.014 |
-| NC4K | 4,121 | 0.922 | 0.911 | 0.962 | 0.022 |
+[Evaluation](eval.py) matches each prediction to a local mask by filename. For the paper protocol, use the full test splits, single-scale inference without flips and the soft probability maps. CAMO served both for monitoring and reporting. The full COD10K split includes seven images also present in training.
 
-The table uses the `soft/full` rows of the [reference CSV](resources/summary.csv), one scale and no flips. [Evaluation](eval.py) uses 8-bit probability maps with per-image min–max normalization for nonconstant maps. F and E are averaged over 256 thresholds. F uses β² = 0.3. **The full COD10K split includes seven images also present in training.** CAMO served both for monitoring and reporting.
-
-Predictions appear under `results/COD/<experiment>/` and metrics under `eval/<experiment>/summary.csv`. GPU and mixed-precision differences can affect individual pixel values.
-
-**Verification.** Combining the supplied task weights with the specified backbone restored all 555 state tensors exactly. On an RTX 4090, the full and compact versions produced identical soft and binary PNGs for one CAMO example. A separate check on one image from each dataset found small pixel differences relative to the archived V100 predictions. The table reports the original V100 evaluation.
+Predictions and scores stay in the local `results/` and `eval/` directories. Preserve earlier outputs before switching checkpoints.
 
 <a id="visual-results"></a>
 ## ✈ Visual results
