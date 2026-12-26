@@ -2,7 +2,7 @@
 
 **Learning Where to Continue and Where to Stop for Camouflaged Object Detection**
 
-[中文说明](README_zh.md) · [Model weights](weights/crossstop-518-e50.safetensors) · [Quick start](#quick-start) · [Evaluation](#evaluation) · [Visual comparison](#visual-results)
+[中文说明](README_zh.md) · [Model weights](weights/crossstop-518-e50.safetensors) · [Benchmark results](#benchmarks) · [Quick start](#quick-start) · [Evaluation](#evaluation) · [Visual comparison](#visual-results)
 
 When the stripes on an animal stand out more than its silhouette, where should its mask end? CrossStop-Net learns which neighboring patches belong together and which pixel transitions leave the object. It takes one RGB image and returns a foreground probability map and a binary mask.
 
@@ -21,6 +21,18 @@ The 518 × 518 model is available with **epoch 50 weights** and code for trainin
 | **CTC** · Contour–Texture Competition | Encourages a higher exit score at the annotated contour than at a stronger internal texture edge on the same 16-pixel line. Used only during training. | [Objectives](objectives.py) |
 
 [`SaliencyModel`](model/model.py) collects features at blocks 6, 12, 18 and 24 of EVA-02 Large. At 518 × 518, each feature grid is 37 × 37. Four projections feed a 256-channel fusion layer. PixelShuffle with scale factor 14 restores the input grid. The model trains **3,157,130 of 307,212,362 parameters** (1.03%).
+
+<a id="benchmarks"></a>
+## ✈ Benchmark results
+
+Table 1 of the paper reports the following results for **CrossStop-Net** with **3.16M trainable parameters**. All four datasets use the same epoch 50 checkpoint at 518 × 518 resolution.
+
+| Dataset | S<sub>m</sub> ↑ | Mean F<sub>β</sub> ↑ | Mean E<sub>φ</sub> ↑ | MAE ↓ |
+| :--- | ---: | ---: | ---: | ---: |
+| CAMO | 0.917 | 0.903 | 0.957 | 0.026 |
+| CHAMELEON | 0.932 | 0.911 | 0.971 | 0.017 |
+| COD10K | 0.916 | 0.880 | 0.966 | 0.014 |
+| NC4K | 0.922 | 0.911 | 0.962 | 0.022 |
 
 <a id="quick-start"></a>
 ## ✈ Environment and quick start
@@ -122,9 +134,7 @@ The exporter compares the frozen encoder against the original backbone and retai
 <a id="evaluation"></a>
 ## ✈ Evaluation
 
-**Please refer to the main comparison table in the paper for all reported metrics.**
-
-Run the supplied model on CAMO, CHAMELEON, COD10K and NC4K with a CUDA GPU.
+To reproduce the [benchmark results](#benchmarks), run the supplied model on all four datasets with a CUDA GPU.
 
 ```bash
 python test.py

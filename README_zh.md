@@ -2,7 +2,7 @@
 
 **Learning Where to Continue and Where to Stop for Camouflaged Object Detection**
 
-[English](README.md) · [第 50 轮权重](weights/crossstop-518-e50.safetensors) · [模型入口](model/model.py) · [训练配置](config.py)
+[English](README.md) · [第 50 轮权重](weights/crossstop-518-e50.safetensors) · [性能指标](#benchmarks) · [模型入口](model/model.py) · [训练配置](config.py)
 
 当动物身上的条纹比轮廓更清晰时，分割模型在哪里应该继续，在哪里应该停下？CrossStop-Net 先判断相邻图像块是否属于同一前景，再沿像素间的方向预测何处进入或离开前景。输入一张 RGB 图片，即可输出原图尺寸的概率图和二值掩码。
 
@@ -21,6 +21,18 @@
 | **CRA** 伪装关系适配器 | 判断相邻图像块同为前景、跨越轮廓或同为背景，据此调整四邻域特征传递。 | [适配器](model/adapter.py) · [邻域关系](model/relations.py) |
 | **DTD** 方向转移解码器 | 用 PixelShuffle 恢复像素分辨率，预测残差及继续、进入、退出三类转移，用同一组转移概率细化两次。 | [融合层](model/model.py) · [解码器](model/relations.py) |
 | **CTC** 轮廓与纹理竞争损失 | 沿 8 个前景像素接 8 个背景像素的路径，鼓励真实轮廓处的退出得分高于内部强纹理边缘。仅在训练中使用。 | [损失函数](objectives.py) |
+
+<a id="benchmarks"></a>
+## ✈ 性能指标
+
+以下指标摘自论文正文表 1 中的 **CrossStop-Net** 一行。模型有 **3.16M 可训练参数**，四个数据集均使用第 50 轮权重，输入分辨率为 518 × 518。
+
+| 数据集 | S<sub>m</sub> ↑ | 平均 F<sub>β</sub> ↑ | 平均 E<sub>φ</sub> ↑ | MAE ↓ |
+| :--- | ---: | ---: | ---: | ---: |
+| CAMO | 0.917 | 0.903 | 0.957 | 0.026 |
+| CHAMELEON | 0.932 | 0.911 | 0.971 | 0.017 |
+| COD10K | 0.916 | 0.880 | 0.966 | 0.014 |
+| NC4K | 0.922 | 0.911 | 0.962 | 0.022 |
 
 ## ✈ 环境与权重
 
@@ -96,9 +108,7 @@ python train.py
 
 ## ✈ 本地评测
 
-**所有评测指标请以论文正文主表为准。**
-
-使用仓库自带的任务权重在 CAMO、CHAMELEON、COD10K 和 NC4K 上进行本地评测。
+使用仓库自带的任务权重在四个测试集上复现[论文主表的性能指标](#benchmarks)。
 
 ```bash
 python test.py
