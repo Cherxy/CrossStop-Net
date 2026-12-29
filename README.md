@@ -151,4 +151,4 @@ python export_weights.py "$run/Model_Last.pth" "$run/task.safetensors"
 
 ## Acknowledgments
 
-We follow EVANet in sharing adapters within each encoder stage. We use [timm](https://github.com/huggingface/pytorch-image-models) for [EVA-02](https://arxiv.org/abs/2303.11331) and [PySODMetrics](https://github.com/lartpang/PySODMetrics) for evaluation ([license](py_sod_metrics/LICENSE)).
+We use [timm](https://github.com/huggingface/pytorch-image-models) for [EVA-02](https://arxiv.org/abs/2303.11331) and [PySODMetrics](https://github.com/lartpang/PySODMetrics) for evaluation ([license](py_sod_metrics/LICENSE)).
