@@ -4,7 +4,18 @@
 
 [中文](README_zh.md) · [Results](#benchmarks) · [Inference](#quick-start) · [Training](#training)
 
-This repository contains the PyTorch implementation and [trained weights](weights/crossstop-518-e50.safetensors) for CrossStop-Net.
+PyTorch implementation of CrossStop-Net for camouflaged object detection.
+
+### Paper downloads · 518 × 518 · Epoch 50
+
+| File | Download | Size |
+| :--- | :--- | ---: |
+| Task weights | [GitHub](weights/crossstop-518-e50.safetensors) · [Hugging Face](https://huggingface.co/Cherxy/CrossStop-Net/blob/main/crossstop-518-e50.safetensors) | 12.64 MB |
+| Probability maps for Table 1 | [Google Drive](https://drive.google.com/file/d/1I83NiLtZqWSoLRWP_a59l9520Rh8axCn/view?usp=drive_link) · [SHA-256](resources/predictions.sha256) | 127.33 MB |
+
+The two weight files are identical. Cloning this repository gives you the task weights. For inference, [download the frozen EVA-02 Large backbone](#quick-start) separately. The Hugging Face and Google Drive links require access.
+
+The ZIP contains 6,473 grayscale PNGs at the original image sizes, organized by test set. Use these maps directly for the [Table 1 metrics](#benchmarks) without applying a binary threshold.
 
 ![CrossStop-Net architecture](assets/framework.png)
 

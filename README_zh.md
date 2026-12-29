@@ -4,7 +4,18 @@
 
 [English](README.md) · [论文结果](#benchmarks) · [图片推理](#quick-start) · [训练](#training)
 
-本仓库提供 CrossStop-Net 的 PyTorch 实现和[第 50 轮权重](weights/crossstop-518-e50.safetensors)，用于从单张 RGB 图像中分割伪装目标。
+本仓库提供 CrossStop-Net 的 PyTorch 实现，用于从单张 RGB 图像中分割伪装目标。
+
+### 论文资源下载 · 518 × 518 · 第 50 轮
+
+| 文件 | 下载地址 | 大小 |
+| :--- | :--- | ---: |
+| 任务权重 | [GitHub](weights/crossstop-518-e50.safetensors) · [Hugging Face](https://huggingface.co/Cherxy/CrossStop-Net/blob/main/crossstop-518-e50.safetensors) | 12.64 MB |
+| 论文表 1 评测用概率图 | [Google Drive](https://drive.google.com/file/d/1I83NiLtZqWSoLRWP_a59l9520Rh8axCn/view?usp=drive_link) · [SHA-256 校验值](resources/predictions.sha256) | 127.33 MB |
+
+GitHub 和 Hugging Face 上的任务权重完全一致。克隆本仓库后，只需另外[下载冻结的 EVA-02 Large 主干](#quick-start)。访问 Hugging Face 和 Google Drive 链接需要相应权限。
+
+压缩包按测试集分为四个目录，共 6,473 张原图尺寸的灰度 PNG。复现[论文表 1](#benchmarks) 时请直接使用这些概率图，无需预先二值化。
 
 ![CrossStop-Net 网络结构](assets/framework.png)
 
